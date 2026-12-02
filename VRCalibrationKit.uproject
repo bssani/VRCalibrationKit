@@ -1,6 +1,6 @@
 {
   "FileVersion": 3,
-  "EngineAssociation": "5.7",
+  "EngineAssociation": "5.8",
   "Category": "Virtual Reality",
   "Description": "Marker calibration and anchor restore sample",
   "Modules": [{"Name": "VRCalibrationKit", "Type": "Runtime", "LoadingPhase": "Default"}],

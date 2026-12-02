@@ -19,10 +19,10 @@ Measured on Quest 3 + Link (2026-11-24, this repository): after a Link reconnect
 
 | Item | Version / setting |
 |---|---|
-| Unreal Engine | 5.7 |
+| Unreal Engine | 5.8 (5.8.4: builds, automation tests pass; not yet device-tested) or 5.7 (device-tested) |
 | Platform | Windows, PCVR over Meta Horizon Link. Quest standalone (Android) is not supported. |
 | Headset | Meta Quest 3 (headset camera is used for markers) |
-| Meta XR plugin | **1.205.0** (`OculusXR.uplugin`). Not included in this repository (Oculus SDK License). Install from Fab. |
+| Meta XR plugin | Built for your engine: **1.209.0** for UE 5.8, **1.205.0** for UE 5.7 (`OculusXR.uplugin`). 1.205.0 does not compile on UE 5.8. Not included in this repository (Oculus SDK License). |
 | Engine plugins | OpenXR, XRBase, OpenCV (Win64; engine plugin, enabled by the kit) |
 | Meta Horizon Link app | Settings → Beta: **Spatial Data over Meta Horizon Link** on (anchors). Passthrough over Link and the passthrough camera API permission on (markers). USB-C cable link. |
 | Printer | Markers printed at 100% scale. The black square must measure 60 mm. |

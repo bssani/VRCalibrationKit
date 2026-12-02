@@ -1,6 +1,6 @@
 # VRCalibrationKit
 
-Unreal Engine 5.7 plugin for aligning a virtual vehicle (or any rig) to a physical mock-up in VR.
+Unreal Engine 5.7 / 5.8 plugin for aligning a virtual vehicle (or any rig) to a physical mock-up in VR.
 
 - **Marker calibration:** printed ArUco markers on the physical mock-up, measured with the Quest 3 headset camera.
 - **Anchor restore:** a spatial anchor saved with the calibration restores the alignment after Play restarts or the Link connection drops.
@@ -12,14 +12,18 @@ See the [Integration Guide](Docs/Integration-Guide.md) to add the kit to another
 
 ## Requirements
 
-- Unreal Engine 5.7, Windows (PCVR over Meta Horizon Link)
+- Unreal Engine 5.8 (5.8.4: builds, 46 automation tests pass; not yet device-tested) or 5.7 (device-tested), Windows (PCVR over Meta Horizon Link)
 - Meta Quest 3
-- **Meta XR plugin 1.205.0** — not included in this repository (Oculus SDK License). Install it from Fab and copy it to `Plugins/MetaXR/`.
+- **Meta XR plugin built for your engine version** — not included in this repository (Oculus SDK License). Copy it to `Plugins/MetaXR/`.
+  - UE 5.8: Meta XR **1.209.0** for UE 5.8.
+  - UE 5.7: Meta XR **1.205.0**. It does not compile on UE 5.8: the engine removed `OculusOpenXRLoader` and changed XR interfaces that `OculusXRHMD` overrides.
 - Meta Horizon Link: enable *Spatial Data over Meta Horizon Link* and passthrough camera access.
+
+The project file opens with UE 5.8. To stay on UE 5.7, keep Meta XR 1.205.0 and right-click `VRCalibrationKit.uproject` → *Switch Unreal Engine version* → 5.7. The targets use `BuildSettingsVersion.Latest` and `EngineIncludeOrderVersion.Latest`, so the same source builds on both versions.
 
 ## Open the sample
 
-1. Install Meta XR **1.205.0 for UE 5.7** in `Plugins/MetaXR/` (the folder must contain `OculusXR.uplugin`). Keep its third-party libraries. This folder is ignored by Git. The Interaction SDK is not needed.
+1. Install Meta XR for your engine version (1.209.0 for UE 5.8, 1.205.0 for UE 5.7) in `Plugins/MetaXR/` (the folder must contain `OculusXR.uplugin`). Keep its third-party libraries. This folder is ignored by Git. The Interaction SDK is not needed.
 2. Generate project files and build `VRCalibrationKitEditor` in Development / Win64. Open `VRCalibrationKit.uproject`.
 3. Open `Content/Samples/L_Calibrate`. Use VR Preview with Quest 3 over Link. Print [markers 1–4](Docs/Markers/markers_aruco4x4_ID1-4.pdf) at 100% scale; the black square is **60 mm**. Put their centers at the car's four alignment points, with FRONT arrows along the car's local +X direction. Point positions and floor height are editable on `BP_SampleCar`.
 4. Press **M** to measure (or cancel), **G** to preview, **H** to restore the previous pose, **S** to save. Check the camera-model message, fit residuals and `Marker fit vs pawn` log. Cameras run only in the calibration level, and image processing stays on the PC.
@@ -45,7 +49,7 @@ Default files: `Saved/Calibration/Alignment.json`, or `Saved/Calibration/Bucks/<
 - `VRCalibrationCore`: local-coordinate fit, v2 files, profiles, alignment and anchors. `State`, `Reason`, and `OnRecord` are available to Blueprints. No dependency on Marker, MRUK or OpenCV.
 - `VRCalibrationMarker`: Win64 camera input, ArUco `DICT_4X4_50`, solvePnP and M/G/H/S calibration. No hand tracking.
 
-Close Unreal Editor before building. Set `$ueBuild` to your UE 5.7 `Engine/Build/BatchFiles/Build.bat`, then run:
+Close Unreal Editor before building. Set `$ueBuild` to your UE 5.7 or 5.8 `Engine/Build/BatchFiles/Build.bat`, then run:
 
 ```powershell
 & $ueBuild VRCalibrationKitEditor Win64 Development -Project="$PWD/VRCalibrationKit.uproject" -DisableUnity -Module=VRCalibrationCore
