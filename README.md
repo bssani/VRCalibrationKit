@@ -25,8 +25,8 @@ The project file opens with UE 5.8. To stay on UE 5.7, keep Meta XR 1.205.0 and 
 
 1. Install Meta XR for your engine version (1.209.0 for UE 5.8, 1.205.0 for UE 5.7) in `Plugins/MetaXR/` (the folder must contain `OculusXR.uplugin`). Keep its third-party libraries. This folder is ignored by Git. The Interaction SDK is not needed.
 2. Generate project files and build `VRCalibrationKitEditor` in Development / Win64. Open `VRCalibrationKit.uproject`.
-3. Open `Content/Samples/L_Calibrate`. Use VR Preview with Quest 3 over Link. Print [markers 1–4](Docs/Markers/markers_aruco4x4_ID1-4.pdf) at 100% scale; the black square is **60 mm**. Put their centers at the car's four alignment points, with FRONT arrows along the car's local +X direction. Point positions and floor height are editable on `BP_SampleCar`.
-4. Press **M** to measure (or cancel), **G** to preview, **H** to restore the previous pose, **S** to save. Check the camera-model message, fit residuals and `Marker fit vs pawn` log. Cameras run only in the calibration level, and image processing stays on the PC.
+3. Open `Content/Samples/L_Calibrate`. Use VR Preview with Quest 3 over Link. Print markers 1–4 at 100% scale: [120 mm set](Docs/Markers/markers_aruco4x4_ID1-4_120mm.pdf) (recommended; set `MarkerSizeMm` to 120 on the calibrator) or [60 mm set](Docs/Markers/markers_aruco4x4_ID1-4.pdf) (default `MarkerSizeMm`). Larger markers measure depth more precisely. Put their centers at the car's four alignment points, with FRONT arrows along the car's local +X direction. Point positions and floor height are editable on `BP_SampleCar`.
+4. Press **M** to measure (or cancel). Look at each marker, then move your head sideways about 15° (`MarkerMinViewSpreadDeg`) when asked: each marker needs half its frames from a second viewpoint. Press **G** to preview, **H** to restore the previous pose, **S** to save. Check the camera-model message, fit residuals and `Marker fit vs pawn` log. Cameras run only in the calibration level, and image processing stays on the PC.
 5. Open `Content/Samples/L_Sample` to restore. Press **A** to reapply the saved setup. On the placed car, enable **Enable Debug Movement** before Play, then hold Up/Down to move it. The pawn follows through attachment. Movement is off by default.
 
 The sample is an approximate box, with a camera-only Pawn. Local +X is forward, +Y right, +Z up; distances use cm. `WorldToMeters` is 100 and the tracking origin is Stage. Align points and `FloorLocalZCm` use the owning car's local coordinates; save files retain measured Stage coordinates. Vehicle root scale must be 1 (tolerance 0.001); put import scale on child meshes. A scaled root is rejected before alignment or marker saving.
@@ -47,7 +47,7 @@ Default files: `Saved/Calibration/Alignment.json`, or `Saved/Calibration/Bucks/<
 ## Plugin layout and checks
 
 - `VRCalibrationCore`: local-coordinate fit, v2 files, profiles, alignment and anchors. `State`, `Reason`, and `OnRecord` are available to Blueprints. No dependency on Marker, MRUK or OpenCV.
-- `VRCalibrationMarker`: Win64 camera input, ArUco `DICT_4X4_50`, solvePnP and M/G/H/S calibration. No hand tracking.
+- `VRCalibrationMarker`: Win64 camera input, ArUco `DICT_4X4_50`, square-marker PnP (`IPPE_SQUARE` + LM refinement), two-viewpoint capture and M/G/H/S calibration. No hand tracking.
 
 Close Unreal Editor before building. Set `$ueBuild` to your UE 5.7 or 5.8 `Engine/Build/BatchFiles/Build.bat`, then run:
 

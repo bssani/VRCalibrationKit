@@ -36,7 +36,9 @@ FVRCalCameraFrame MarkerFrame(const FTransform& Camera = FTransform::Identity)
 	return Frame;
 }
 
-void DrawM1Marker(FVRCalCameraFrame& Frame, int32 Id, const FVector& Center, const FVector& Right, const FVector& Up)
+// CellCm = one of the six pattern cells; 1 cm draws the 60 mm marker
+void DrawM1Marker(FVRCalCameraFrame& Frame, int32 Id, const FVector& Center, const FVector& Right, const FVector& Up,
+	double CellCm = 1)
 {
 	const FVector Normal = FVector::CrossProduct(Right, Up);
 	const auto& Camera = Frame.Model.Pose.GetLocation();
@@ -55,7 +57,7 @@ void DrawM1Marker(FVRCalCameraFrame& Frame, int32 Id, const FVector& Center, con
 	{
 		for (double Y : {-4.0, 4.0})
 		{
-			const auto Pixel = Frame.Model.Project(Center + Right * X + Up * Y);
+			const auto Pixel = Frame.Model.Project(Center + (Right * X + Up * Y) * CellCm);
 			Min.X = FMath::Min(Min.X, Pixel.X);
 			Min.Y = FMath::Min(Min.Y, Pixel.Y);
 			Max.X = FMath::Max(Max.X, Pixel.X);
@@ -75,8 +77,8 @@ void DrawM1Marker(FVRCalCameraFrame& Frame, int32 Id, const FVector& Center, con
 					const FVector Ray = Frame.Model.Ray(FVector2D(X + Dx, Y + Dy));
 					const FVector Offset = Camera + Ray * (FVector::DotProduct(Normal, Center - Camera) /
 						FVector::DotProduct(Normal, Ray)) - Center;
-					const int32 Col = FMath::FloorToInt(FVector::DotProduct(Offset, Right) + 3);
-					const int32 Row = FMath::FloorToInt(3 - FVector::DotProduct(Offset, Up));
+					const int32 Col = FMath::FloorToInt(FVector::DotProduct(Offset, Right) / CellCm + 3);
+					const int32 Row = FMath::FloorToInt(3 - FVector::DotProduct(Offset, Up) / CellCm);
 					if (Col >= 0 && Col < 6 && Row >= 0 && Row < 6 && Pattern.at<uint8>(Row, Col) == 0)
 					{
 						++BlackSamples;
@@ -152,6 +154,8 @@ struct FMarkerFixture
 		Probe->Pawn = Pawn;
 		Probe->bCanStart = bCameraWorks;
 		Probe->bCollectTestMessages = true;
+		// Single-viewpoint fixtures; multi-view capture has its own tests
+		Probe->MarkerMinViewSpreadDeg = 0;
 		World->InitializeActorsForPlay(FURL());
 		World->GetWorldSettings()->NotifyBeginPlay();
 	}
@@ -718,6 +722,105 @@ bool FVRCalE21::RunTest(const FString&)
 			TestTrue(TEXT("Short side stays the same"),
 				Messages.Contains(FString::Printf(TEXT("Marker pair %s | XY distance delta +0.00 cm"), Pair)) ||
 				Messages.Contains(FString::Printf(TEXT("Marker pair %s | XY distance delta -0.00 cm"), Pair)));
+		}
+	}
+	return true;
+}
+
+// Multi-view capture: half the frames from the first viewpoint, half from one MarkerMinViewSpreadDeg away
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVRCalE22, "VRCalibrationKit.Marker.E22", MarkerFlags)
+bool FVRCalE22::RunTest(const FString&)
+{
+	FMarkerFixture W;
+	W.Probe->MarkerMinViewSpreadDeg = 15;
+	W.Probe->MarkerMinFrames = 4;
+	W.Start();
+	const auto Points = MarkerRectangle();
+	const auto Seen = [&Points](int32 Id, double ViewYawDeg)
+	{
+		return FVRCalMarkerObservation{Points[Id - 1], 0, 0, 0.2, 40, FRotator(0, ViewYawDeg, 0).RotateVector(FVector(-1, 0, 0))};
+	};
+
+	for (int32 Frame = 0; Frame < 3; ++Frame)
+	{
+		W.Record(1, Seen(1, 0));
+	}
+	TestEqual(TEXT("First viewpoint capped at half the frames"), W.Samples(1), 2);
+	W.Record(1, Seen(1, 10));
+	TestEqual(TEXT("10 deg still counts as the first viewpoint"), W.Samples(1), 2);
+	TestTrue(TEXT("User asked to move"), W.Messages().Contains(
+		TEXT("Marker 1: move your head sideways about 15 deg to see it from a second viewpoint")));
+	W.Record(1, Seen(1, 20));
+	W.Record(1, Seen(1, -20));
+	TestEqual(TEXT("Second viewpoint fills the rest"), W.Samples(1), 4);
+
+	FVRCalMarkerObservation NoView = Seen(2, 0);
+	NoView.ViewDirStage = FVector::ZeroVector;
+	W.Record(2, NoView);
+	TestEqual(TEXT("Frame without a viewpoint rejected"), W.Rejected(2), 1);
+	for (int32 Id : {2, 3, 4})
+	{
+		W.Record(Id, Seen(Id, 0));
+		W.Record(Id, Seen(Id, 0));
+	}
+	for (int32 Id : {3, 4})
+	{
+		W.Record(Id, Seen(Id, 20));
+		W.Record(Id, Seen(Id, 20));
+	}
+	W.Finish();
+	TestFalse(TEXT("No fit with one viewpoint for ID 2"), W.Fit().IsSet());
+	TestTrue(TEXT("Missing viewpoint reported"), W.Messages().Contains(
+		TEXT("Incomplete — ID 2 needs two viewpoints 15 deg apart (first 2/2, second 0/2 frames)")));
+	TestTrue(TEXT("View spread reported"), W.Messages().Contains(TEXT("accepted 4 | rejected 0 | mean reprojection 0.20 px | view spread 20.0 deg")));
+
+	W.Record(2, Seen(2, 25));
+	W.Record(2, Seen(2, 25));
+	W.Finish();
+	TestTrue(TEXT("Fit once every marker has two viewpoints"), W.Fit().IsSet());
+	return true;
+}
+
+// Larger markers localize better (same tilted marker at 120 cm), and the view direction points back at the camera
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVRCalE23, "VRCalibrationKit.Marker.E23", MarkerFlags)
+bool FVRCalE23::RunTest(const FString&)
+{
+	const FTransform Pawn(FRotator(0, 35, 0), FVector(-77, 53, 0));
+	for (const FRotator Pose : {FRotator::ZeroRotator, FRotator(-30, 25, 0)})
+	{
+		TMap<double, double> ErrorsMm;
+		for (double SideMm : {60.0, 120.0})
+		{
+			auto Image = MarkerFrame(FTransform(Pose, FVector(10, -22, 111)));
+			const auto& Camera = Image.Model.Pose;
+			const FQuat Tilt = FRotator(15, -20, 5).Quaternion();
+			const FVector Center = Camera.TransformPosition(FVector(120, 4, -3));
+			DrawM1Marker(Image, 3, Center, Camera.TransformVectorNoScale(Tilt.GetRightVector()),
+				Camera.TransformVectorNoScale(Tilt.GetUpVector()), SideMm / 60);
+			int32 Count = 0;
+			DetectVRCalMarkers(Image, [&](int32 Id, const FVector2f (&Corners)[4])
+			{
+				++Count;
+				FVRCalMarkerObservation Found;
+				if (TestTrue(TEXT("Solve rendered marker"), SolveVRCalMarker(Corners, SideMm, Image.Model, Pawn, Found)))
+				{
+					const FVector Expected = Pawn.InverseTransformPosition(Center);
+					const double ErrorMm = FVector::Distance(Found.CenterStage, Expected) * 10;
+					ErrorsMm.Add(SideMm, ErrorMm);
+					AddInfo(FString::Printf(TEXT("%.0f mm marker at 120 cm: center error %.2f mm"), SideMm, ErrorMm));
+					TestTrue(FString::Printf(TEXT("%.0f mm marker center error %.2f mm <= 5 mm"), SideMm, ErrorMm), ErrorMm <= 5);
+					TestTrue(TEXT("Reprojection <= 1 px"), Found.ReprojectionPx <= 1);
+					const FVector ExpectedView = (Pawn.InverseTransformPosition(Camera.GetLocation()) - Expected).GetSafeNormal();
+					TestTrue(TEXT("View direction points at the camera in Stage space"),
+						FVector::DotProduct(Found.ViewDirStage, ExpectedView) > FMath::Cos(FMath::DegreesToRadians(0.5)));
+				}
+			});
+			TestEqual(TEXT("One marker detected"), Count, 1);
+		}
+		if (ErrorsMm.Num() == 2)
+		{
+			TestTrue(FString::Printf(TEXT("120 mm error %.2f mm is at most 60%% of 60 mm error %.2f mm"), ErrorsMm[120.0], ErrorsMm[60.0]),
+				ErrorsMm[120.0] <= 0.6 * ErrorsMm[60.0]);
 		}
 	}
 	return true;

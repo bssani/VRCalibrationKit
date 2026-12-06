@@ -1,4 +1,4 @@
-"""Rebuild the vector marker PDF. Requires opencv-python-headless and reportlab.
+"""Rebuild the vector marker PDFs (60 mm set and 120 mm set). Requires opencv-python-headless and reportlab.
 
 Run with --verify to check vector dimensions and ArUco IDs at 300 dpi
 (verification also requires pymupdf and numpy).
@@ -12,17 +12,23 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 
-OUTPUT = Path(__file__).resolve().parents[1] / "Docs/Markers/markers_aruco4x4_ID1-4.pdf"
-PAGES = (
-    (60, ((1, 30, 40), (2, 120, 40), (3, 30, 150), (4, 120, 150))),
-    (80, ((1, 40, 45), (2, 40, 170))),
-    (80, ((3, 40, 45), (4, 40, 170))),
+MARKERS = Path(__file__).resolve().parents[1] / "Docs/Markers"
+SETS = (
+    (MARKERS / "markers_aruco4x4_ID1-4.pdf", (
+        (60, ((1, 30, 40), (2, 120, 40), (3, 30, 150), (4, 120, 150))),
+        (80, ((1, 40, 45), (2, 40, 170))),
+        (80, ((3, 40, 45), (4, 40, 170))),
+    )),
+    # Recommended: one 120 mm marker per A4 page (with its white margin, 160 mm)
+    (MARKERS / "markers_aruco4x4_ID1-4_120mm.pdf", tuple(
+        (120, ((marker_id, 45, 60),)) for marker_id in (1, 2, 3, 4)
+    )),
 )
 
 
-def generate():
+def generate(output, pages):
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-    pdf = canvas.Canvas(str(OUTPUT), pagesize=A4, pageCompression=0, invariant=1)
+    pdf = canvas.Canvas(str(output), pagesize=A4, pageCompression=0, invariant=1)
     pdf.setTitle("VRCalibrationKit marker set")
     pdf.setAuthor("VRCalibrationKit")
     height = A4[1]
@@ -34,7 +40,7 @@ def generate():
     def line(x1, y1, x2, y2):
         pdf.line(x1 * mm, height - y1 * mm, x2 * mm, height - y2 * mm)
 
-    for size, markers in PAGES:
+    for size, markers in pages:
         text(15, 14, f"VRCalibrationKit marker set - ArUco DICT_4X4_50, {size} mm", 10)
         pdf.setLineWidth(0.3)
         pdf.setStrokeColorRGB(0, 0, 0)
@@ -67,14 +73,15 @@ def generate():
     pdf.save()
 
 
-def verify():
+def verify(output, pages):
     import numpy as np
     import pymupdf
 
-    document = pymupdf.open(OUTPUT)
-    assert len(document) == len(PAGES)
+    document = pymupdf.open(output)
+    assert len(document) == len(pages)
     detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50))
-    for index, (page, (size, markers)) in enumerate(zip(document, PAGES), 1):
+    print(output.name)
+    for index, (page, (size, markers)) in enumerate(zip(document, pages), 1):
         assert f"VRCalibrationKit marker set - ArUco DICT_4X4_50, {size} mm" in page.get_text()
         drawings = page.get_drawings()
         reference = drawings[0]["rect"]
@@ -102,6 +109,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
-    generate()
-    if args.verify:
-        verify()
+    for output, pages in SETS:
+        generate(output, pages)
+        if args.verify:
+            verify(output, pages)

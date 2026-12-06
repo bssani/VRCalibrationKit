@@ -352,10 +352,31 @@ void AVRCalMarkerCalibrator::RecordObservation(int32 Id, const FVRCalMarkerObser
 		Publish(TEXT("Marker capture started — buck ") + SessionBuck);
 	}
 	if (!Marker || Marker->bComplete) { return; }
-	if (!bAccepted)
+	const FVector View = bAccepted ? Observation->ViewDirStage.GetSafeNormal() : FVector::ZeroVector;
+	const bool bMultiView = MarkerMinViewSpreadDeg > 0;
+	if (!bAccepted || (bMultiView && View.IsZero()))
 	{
 		++Marker->Rejected;
 		return;
+	}
+	const int32 MinFrames = FMath::Max(1, MarkerMinFrames);
+	// Half the frames from the first viewpoint, half from one at least MarkerMinViewSpreadDeg away.
+	// Frames beyond a viewpoint's quota are skipped so one viewpoint cannot dominate the median
+	const int32 ViewQuota = (MinFrames + 1) / 2;
+	bool bFar = false;
+	if (bMultiView)
+	{
+		if (Marker->Samples.IsEmpty())
+		{
+			Marker->FirstView = View;
+		}
+		const double ViewDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(View, Marker->FirstView), -1.0, 1.0)));
+		bFar = ViewDeg >= MarkerMinViewSpreadDeg;
+		if ((bFar ? Marker->FarFrames : Marker->NearFrames) >= ViewQuota)
+		{
+			return;
+		}
+		Marker->MaxViewDeg = FMath::Max(Marker->MaxViewDeg, ViewDeg);
 	}
 	for (const auto& Sample : Marker->Samples)
 	{
@@ -363,7 +384,21 @@ void AVRCalMarkerCalibrator::RecordObservation(int32 Id, const FVRCalMarkerObser
 			FVector::Distance(Sample.CenterStage, Observation->CenterStage) * 10);
 	}
 	Marker->Samples.Add(*Observation);
-	Marker->bComplete = Marker->Samples.Num() >= FMath::Max(1, MarkerMinFrames);
+	if (bMultiView)
+	{
+		++(bFar ? Marker->FarFrames : Marker->NearFrames);
+		Marker->bComplete = Marker->NearFrames >= ViewQuota && Marker->FarFrames >= ViewQuota;
+		if (!Marker->bComplete && Marker->NearFrames >= ViewQuota && Marker->FarFrames == 0 && !Marker->bAskedToMove)
+		{
+			Marker->bAskedToMove = true;
+			Publish(FString::Printf(TEXT("Marker %d: move your head sideways about %.0f deg to see it from a second viewpoint"),
+				Id, MarkerMinViewSpreadDeg));
+		}
+	}
+	else
+	{
+		Marker->bComplete = Marker->Samples.Num() >= MinFrames;
+	}
 	Marker->CenterStage = Observation->CenterStage;
 	if (Marker->bComplete)
 	{
@@ -409,13 +444,19 @@ void AVRCalMarkerCalibrator::FinishCapture(double Now)
 		}
 		const double SpreadMm = !Marker.bComplete && !Marker.Samples.IsEmpty() ?
 			MarkerSpreadMm(Marker.Samples, MarkerMedianCenter(Marker.Samples)) : Marker.SpreadMm;
-		Publish(FString::Printf(TEXT("Marker %d%s | spread %.2f mm | max pair %.2f mm | accepted %d | rejected %d | mean reprojection %s"),
+		const bool bMultiView = MarkerMinViewSpreadDeg > 0;
+		Publish(FString::Printf(TEXT("Marker %d%s | spread %.2f mm | max pair %.2f mm | accepted %d | rejected %d | mean reprojection %s%s"),
 			Id, *Label, SpreadMm, Marker.MaxPairMm, Marker.Samples.Num(), Marker.Rejected,
 			Marker.Samples.IsEmpty() ? TEXT("unavailable") :
-			*FString::Printf(TEXT("%.2f px"), ErrorSum / Marker.Samples.Num())));
+			*FString::Printf(TEXT("%.2f px"), ErrorSum / Marker.Samples.Num()),
+			bMultiView ? *FString::Printf(TEXT(" | view spread %.1f deg"), Marker.MaxViewDeg) : TEXT("")));
 		if (!Marker.bComplete)
 		{
-			Publish(FString::Printf(TEXT("Incomplete — missing ID %d (%d/%d frames)"), Id, Marker.Samples.Num(), MarkerMinFrames));
+			const int32 ViewQuota = (FMath::Max(1, MarkerMinFrames) + 1) / 2;
+			Publish(bMultiView && !Marker.Samples.IsEmpty() ?
+				FString::Printf(TEXT("Incomplete — ID %d needs two viewpoints %.0f deg apart (first %d/%d, second %d/%d frames)"),
+					Id, MarkerMinViewSpreadDeg, Marker.NearFrames, ViewQuota, Marker.FarFrames, ViewQuota) :
+				FString::Printf(TEXT("Incomplete — missing ID %d (%d/%d frames)"), Id, Marker.Samples.Num(), MarkerMinFrames));
 			bReady = false;
 		}
 		else if (Marker.bRejected)

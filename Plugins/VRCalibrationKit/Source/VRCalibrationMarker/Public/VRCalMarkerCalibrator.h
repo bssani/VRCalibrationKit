@@ -37,6 +37,8 @@ struct FVRCalMarkerObservation
 	double TiltDeg = 0;
 	double ReprojectionPx = 0;
 	double SidePx = 0;
+	// Unit vector from the marker center toward the camera, in pawn (Stage) space
+	FVector ViewDirStage = FVector::ZeroVector;
 };
 
 UCLASS()
@@ -47,7 +49,8 @@ public:
 	AVRCalMarkerCalibrator();
 	virtual void Tick(float DeltaSeconds) override;
 
-	UPROPERTY(EditAnywhere, Category="Marker alignment", meta=(Units="mm", ClampMin="1"))
+	UPROPERTY(EditAnywhere, Category="Marker alignment", meta=(Units="mm", ClampMin="1",
+		ToolTip="Printed black square side. Larger markers measure depth more precisely: 120 mm is recommended (Docs/Markers)"))
 	double MarkerSizeMm = 60;
 	UPROPERTY(EditAnywhere, Category="Marker alignment", meta=(ClampMin="0"))
 	double MarkerReprojLimitPx = 1;
@@ -65,6 +68,9 @@ public:
 	double MarkerMaxHeadDegPerSec = 10;
 	UPROPERTY(EditAnywhere, Category="Marker alignment", meta=(Units="deg", ClampMin="0", ClampMax="180"))
 	double MarkerYawLimitDeg = 30;
+	UPROPERTY(EditAnywhere, Category="Marker alignment", meta=(Units="deg", ClampMin="0", ClampMax="90",
+		ToolTip="Each marker needs half its frames from the first viewpoint and half from a viewpoint at least this far away. 0 = single viewpoint"))
+	double MarkerMinViewSpreadDeg = 15;
 	UPROPERTY(EditAnywhere, Category="Marker alignment", meta=(ToolTip="Direction of printed FRONT arrows in vehicle actor space"))
 	FVector MarkerArrowLocal = FVector::ForwardVector;
 
@@ -90,6 +96,12 @@ private:
 		int32 Rejected = 0;
 		bool bComplete = false;
 		bool bRejected = false;
+		// Multi-view capture: first viewpoint, frames near it and far from it
+		FVector FirstView = FVector::ZeroVector;
+		int32 NearFrames = 0;
+		int32 FarFrames = 0;
+		double MaxViewDeg = 0;
+		bool bAskedToMove = false;
 	};
 
 	void ToggleCapture();

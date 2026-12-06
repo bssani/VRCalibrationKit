@@ -97,6 +97,8 @@ struct FProfileFixture
 		Probe->Pawn = Pawn;
 		Probe->MarkerMinFrames = 3;
 		Probe->bCollectTestMessages = true;
+		// Single-viewpoint fixtures; multi-view capture is tested in MarkerTests
+		Probe->MarkerMinViewSpreadDeg = 0;
 	}
 
 	~FProfileFixture()

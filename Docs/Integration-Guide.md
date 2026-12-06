@@ -25,7 +25,7 @@ Measured on Quest 3 + Link (2026-11-24, this repository): after a Link reconnect
 | Meta XR plugin | Built for your engine: **1.209.0** for UE 5.8, **1.205.0** for UE 5.7 (`OculusXR.uplugin`). 1.205.0 does not compile on UE 5.8. Not included in this repository (Oculus SDK License). |
 | Engine plugins | OpenXR, XRBase, OpenCV (Win64; engine plugin, enabled by the kit) |
 | Meta Horizon Link app | Settings → Beta: **Spatial Data over Meta Horizon Link** on (anchors). Passthrough over Link and the passthrough camera API permission on (markers). USB-C cable link. |
-| Printer | Markers printed at 100% scale. The black square must measure 60 mm. |
+| Printer | Markers printed at 100% scale. Recommended: the 120 mm set (`Docs/Markers/markers_aruco4x4_ID1-4_120mm.pdf`, one marker per A4 page). The 60 mm set also works. Measure the black square after printing and set `MarkerSizeMm` to match. |
 
 The Interaction SDK (`MetaXRInteraction`) is **not** required.
 
@@ -85,12 +85,14 @@ Make a separate level for calibration (cameras run only there):
 - Place your vehicle (same Blueprint as the main level).
 - Place one `AVRCalMarkerCalibrator`. It finds the alignment component on its own.
 - Set `MarkerArrowLocal` if the printed FRONT arrows do not point along the vehicle's +X.
+- Set `MarkerSizeMm` to the printed black square (120 for the recommended set, 60 by default).
+- `MarkerMinViewSpreadDeg` (default 15°): each marker needs half its frames from the first viewpoint and half from one at least this far away. Seeing a marker from two directions averages out view-dependent error. 0 turns this off.
 
 Keys (keyboard on the PC):
 
 | Key | Action |
 |---|---|
-| M | Start measuring (or cancel). Look at the markers until all four turn green. |
+| M | Start measuring (or cancel). Look at the markers; when a marker asks for a second viewpoint, move your head sideways about 15° and look again. Continue until all four turn green. |
 | G | Preview the fit (temporarily move the pawn) |
 | H | Undo the preview |
 | S | Save. With anchors on, wait for `anchor saved … created vs requested`. |

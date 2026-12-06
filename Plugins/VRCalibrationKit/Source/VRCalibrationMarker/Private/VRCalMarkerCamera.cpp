@@ -45,10 +45,34 @@ bool SolveVRCalMarker(const FVector2f (&Pixels)[4], double SideMm, const FVRCalC
 	}
 	const cv::Matx33d Intrinsics(Model.FocalPx.X, 0, Model.PrincipalPx.X,
 		0, Model.FocalPx.Y, Model.PrincipalPx.Y, 0, 0, 1);
-	cv::Vec3d Rotation;
-	cv::Vec3d Translation;
-	if (!cv::solvePnP(Object, Image, Intrinsics, cv::noArray(), Rotation, Translation, false, cv::SOLVEPNP_ITERATIVE)
-		|| Translation[2] <= 0)
+	// Square-marker solver (corner order above is the one IPPE_SQUARE requires). It returns both
+	// planar-ambiguity poses; keep the one in front of the camera with the lower reprojection error,
+	// then refine it with Levenberg-Marquardt
+	std::vector<cv::Vec3d> Rotations;
+	std::vector<cv::Vec3d> Translations;
+	std::vector<double> Errors;
+	if (cv::solvePnPGeneric(Object, Image, Intrinsics, cv::noArray(), Rotations, Translations, false,
+		cv::SOLVEPNP_IPPE_SQUARE, cv::noArray(), cv::noArray(), Errors) < 1)
+	{
+		return false;
+	}
+	const auto ErrorAt = [&Errors](int32 Index) { return Index < static_cast<int32>(Errors.size()) ? Errors[Index] : 0.0; };
+	int32 Best = INDEX_NONE;
+	for (int32 Index = 0; Index < static_cast<int32>(Translations.size()); ++Index)
+	{
+		if (Translations[Index][2] > 0 && (Best == INDEX_NONE || ErrorAt(Index) < ErrorAt(Best)))
+		{
+			Best = Index;
+		}
+	}
+	if (Best == INDEX_NONE)
+	{
+		return false;
+	}
+	cv::Vec3d Rotation = Rotations[Best];
+	cv::Vec3d Translation = Translations[Best];
+	cv::solvePnPRefineLM(Object, Image, Intrinsics, cv::noArray(), Rotation, Translation);
+	if (Translation[2] <= 0)
 	{
 		return false;
 	}
@@ -62,6 +86,7 @@ bool SolveVRCalMarker(const FVector2f (&Pixels)[4], double SideMm, const FVRCalC
 		Model.Pose.TransformVectorNoScale(ToUE(MarkerRotation * cv::Vec3d(0, 1, 0))));
 	const FVector Normal = PawnWorld.InverseTransformVectorNoScale(
 		Model.Pose.TransformVectorNoScale(ToUE(MarkerRotation * cv::Vec3d(0, 0, 1))));
+	Out.ViewDirStage = (PawnWorld.InverseTransformPosition(Model.Pose.GetLocation()) - Out.CenterStage).GetSafeNormal();
 	Out.ArrowYawDeg = Arrow.Rotation().Yaw;
 	Out.TiltDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FMath::Abs(Normal.Z), 0.0, 1.0)));
 	Out.ReprojectionPx = 0;
@@ -78,7 +103,7 @@ bool SolveVRCalMarker(const FVector2f (&Pixels)[4], double SideMm, const FVRCalC
 		Out.SidePx = FMath::Min(Out.SidePx, double(FVector2f::Distance(Pixels[Index], Pixels[(Index + 1) % 4])));
 	}
 	return !Out.CenterStage.ContainsNaN() && !Arrow.ContainsNaN() && !Normal.ContainsNaN() &&
-		FMath::IsFinite(Out.ReprojectionPx);
+		!Out.ViewDirStage.IsNearlyZero() && FMath::IsFinite(Out.ReprojectionPx);
 #else
 	return false;
 #endif
